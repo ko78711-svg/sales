@@ -328,6 +328,49 @@
                         <span>選擇 JSON 備份檔匯入</span>
                     </button>
                 </div>
+
+                <hr class="border-slate-100">
+
+                <!-- Google 雲端同步區塊 -->
+                <div class="space-y-2.5 bg-sky-50/70 p-3.5 rounded-xl border border-sky-100">
+                    <div class="flex items-center justify-between">
+                        <h4 class="font-bold text-xs text-sky-800 flex items-center space-x-1.5">
+                            <i class="fa-brands fa-google-drive text-sky-600 text-sm"></i>
+                            <span>Google 雲端試算表同步</span>
+                        </h4>
+                        <button type="button" onclick="toggleGasGuide()" class="text-[11px] text-sky-600 underline font-medium">查看設定教學</button>
+                    </div>
+                    
+                    <div>
+                        <input type="url" id="gasWebAppUrl" onchange="saveGasUrl()" placeholder="貼上 Google Apps Script 網頁應用程式網址..." class="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="syncToGoogleCloud()" id="btnPushCloud" class="py-2 px-3 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-medium transition flex items-center justify-center space-x-1.5 shadow-sm">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                            <span>上傳至雲端</span>
+                        </button>
+                        <button type="button" onclick="syncFromGoogleCloud()" id="btnPullCloud" class="py-2 px-3 bg-white hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-xs font-medium transition flex items-center justify-center space-x-1.5">
+                            <i class="fa-solid fa-cloud-arrow-down"></i>
+                            <span>從雲端下載</span>
+                        </button>
+                    </div>
+
+                    <!-- 可折疊設定教學與腳本複製 -->
+                    <div id="gasGuideBox" class="hidden pt-2 border-t border-sky-200/60 text-[11px] text-slate-600 space-y-2">
+                        <p class="font-semibold text-sky-900">📌 3 分鐘綁定專屬 Google 雲端：</p>
+                        <ol class="list-decimal list-inside space-y-1 text-slate-600 leading-relaxed">
+                            <li>開啟您的 Google 雲端硬碟，新增一個 <b>Google 試算表</b>。</li>
+                            <li>點選上方選單 <b>擴充功能</b> &rarr; <b>Apps Script</b>。</li>
+                            <li>清空原有程式碼，點擊下方按鈕複製專用腳本並貼上存檔。</li>
+                            <li>點擊右上角 <b>部署</b> &rarr; <b>新增部署作業</b> &rarr; 類型選「<b>網頁應用程式</b>」，誰可以存取選「<b>所有人</b>」，部署後複製網址貼回上方欄位即可！</li>
+                        </ol>
+                        <button type="button" onclick="copyGasScript()" class="w-full py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-medium transition flex items-center justify-center space-x-1.5">
+                            <i class="fa-regular fa-copy"></i>
+                            <span>一鍵複製 Apps Script 程式碼</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -865,11 +908,143 @@
 
         // Import & Export Modal
         function openImportExportModal() {
+            const savedUrl = localStorage.getItem('gas_webapp_url') || '';
+            const urlInput = document.getElementById('gasWebAppUrl');
+            if (urlInput) urlInput.value = savedUrl;
             document.getElementById('importExportModal').classList.remove('hidden');
         }
 
         function closeImportExportModal() {
             document.getElementById('importExportModal').classList.add('hidden');
+        }
+
+        // Google 雲端同步相關功能
+        function saveGasUrl() {
+            const url = document.getElementById('gasWebAppUrl').value.trim();
+            localStorage.setItem('gas_webapp_url', url);
+            if (url) showToast('已儲存 Google 雲端同步網址');
+        }
+
+        function toggleGasGuide() {
+            const box = document.getElementById('gasGuideBox');
+            if (box) box.classList.toggle('hidden');
+        }
+
+        function copyGasScript() {
+            const scriptCode = `function doGet(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = sheet.getRange("A1").getValue();
+  if (!data) data = "[]";
+  return ContentService.createTextOutput(data).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var jsonStr = e.postData.contents;
+  sheet.getRange("A1").setValue(jsonStr);
+  
+  // 同步寫入可閱讀表格方便在試算表直接檢視
+  try {
+    var payload = JSON.parse(jsonStr);
+    var list = payload.clients || [];
+    sheet.getRange(3, 1, sheet.getMaxRows(), 8).clearContent();
+    sheet.getRange(3, 1, 1, 8).setValues([["公司名稱", "聯絡人", "產業分類", "電話", "地址", "預計拜訪日期", "拜訪階段", "拜訪紀錄"]]);
+    if (list.length > 0) {
+      var rows = list.map(function(c) {
+        return [c.name || "", c.contact || "", c.industry || "", c.phone || "", c.address || "", c.visitDate || "", c.status || "", c.notes || ""];
+      });
+      sheet.getRange(4, 1, rows.length, 8).setValues(rows);
+    }
+  } catch (err) {}
+  
+  return ContentService.createTextOutput(JSON.stringify({status: "success"})).setMimeType(ContentService.MimeType.JSON);
+}`;
+            const tempArea = document.createElement('textarea');
+            tempArea.value = scriptCode;
+            document.body.appendChild(tempArea);
+            tempArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempArea);
+            showToast('已複製 Apps Script 程式碼！');
+        }
+
+        async function syncToGoogleCloud() {
+            const url = (document.getElementById('gasWebAppUrl').value || localStorage.getItem('gas_webapp_url') || '').trim();
+            if (!url) {
+                showToast('請先貼上 Google 網頁應用程式網址！');
+                document.getElementById('gasGuideBox').classList.remove('hidden');
+                return;
+            }
+            localStorage.setItem('gas_webapp_url', url);
+
+            const btn = document.getElementById('btnPushCloud');
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>上傳中...</span>';
+
+            try {
+                const payload = JSON.stringify({
+                    clients: clients,
+                    customIndustries: customIndustries,
+                    updatedAt: new Date().toISOString()
+                });
+
+                await fetch(url, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: payload
+                });
+
+                showToast('已成功上傳並同步至 Google 雲端！');
+            } catch (err) {
+                showToast('上傳失敗，請檢查網址與網路連線');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
+
+        async function syncFromGoogleCloud() {
+            const url = (document.getElementById('gasWebAppUrl').value || localStorage.getItem('gas_webapp_url') || '').trim();
+            if (!url) {
+                showToast('請先貼上 Google 網頁應用程式網址！');
+                document.getElementById('gasGuideBox').classList.remove('hidden');
+                return;
+            }
+            localStorage.setItem('gas_webapp_url', url);
+
+            const btn = document.getElementById('btnPullCloud');
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>下載中...</span>';
+
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                
+                if (data && Array.isArray(data.clients)) {
+                    clients = data.clients;
+                    if (Array.isArray(data.customIndustries)) {
+                        customIndustries = data.customIndustries;
+                    }
+                    saveData();
+                    closeImportExportModal();
+                    showToast(`已從雲端還原 ${clients.length} 筆客戶資料！`);
+                } else if (Array.isArray(data)) {
+                    clients = data;
+                    saveData();
+                    closeImportExportModal();
+                    showToast(`已從雲端還原 ${clients.length} 筆客戶資料！`);
+                } else {
+                    showToast('雲端目前尚無備份資料');
+                }
+            } catch (err) {
+                showToast('下載失敗，請確認 Apps Script 權限設為「所有人」');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
         }
 
         // 下載空白 CSV 匯入範本
